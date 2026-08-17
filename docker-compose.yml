@@ -1,0 +1,51 @@
+name: cry032-cold-chain
+
+services:
+  dispatch-database:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: cold_chain
+      POSTGRES_USER: cold_chain_app
+      POSTGRES_PASSWORD: local_dispatch_only
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:5434:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cold_chain_app -d cold_chain"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+    volumes:
+      - cold-chain-postgres:/var/lib/postgresql/data
+      - ./migrations:/docker-entrypoint-initdb.d:ro
+    networks: [dispatch-internal]
+
+  dispatch-api:
+    build:
+      context: .
+      dockerfile: deploy/server.Dockerfile
+    restart: unless-stopped
+    environment:
+      HTTP_ADDR: ":8080"
+      STORE_MODE: postgres
+      LOCAL_TIMEZONE: Asia/Shanghai
+      DATABASE_URL: postgres://cold_chain_app:local_dispatch_only@dispatch-database:5432/cold_chain?sslmode=disable
+    depends_on:
+      dispatch-database:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8080/readyz"]
+      interval: 5s
+      timeout: 2s
+      retries: 12
+    networks: [dispatch-internal]
+
+networks:
+  dispatch-internal:
+    driver: bridge
+
+volumes:
+  cold-chain-postgres:

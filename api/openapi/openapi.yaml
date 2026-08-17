@@ -1,0 +1,11 @@
+openapi: 3.0.3
+info: {title: Cold-chain Dispatch API, version: 1.0.0}
+paths:
+  /api/v1/plans/{id}/solve:
+    post:
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      responses: {'200': {description: plan and explainable conflicts}}
+  /api/v1/plans/{id}/confirm:
+    post:
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      responses: {'204': {description: confirmed}, '409': {description: version conflict}}
