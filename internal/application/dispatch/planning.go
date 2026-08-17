@@ -46,13 +46,16 @@ func (s *Service) GeneratePlan(ctx context.Context, actor d.Actor, meta RequestM
 		demands = append(demands, item)
 	}
 	result := solver.Solve(solver.Input{Vehicle: vehicle, Driver: driver, Demands: demands, Rules: catalog.RoadRules}, s.clock.Now())
-	result.Conflicts = append(result.Conflicts, resourceAvailabilityConflicts(result.Trip, vehicle, driver)...)
+	localConflicts := resourceAvailabilityConflicts(result.Trip, vehicle, driver)
 	repositoryConflicts, repositoryErr := s.store.ResourceAvailability(ctx, vehicle.ID, driver.ID, result.Trip.StartsAt, result.Trip.EndsAt)
 	if repositoryErr != nil {
 		return d.Plan{}, result.Conflicts, repositoryErr
 	}
-	result.Conflicts = append(result.Conflicts, repositoryConflicts...)
+	result.Conflicts = mergeConflicts(result.Conflicts, localConflicts, repositoryConflicts)
 	plan := d.Plan{ID: planID, DepotID: depotID, Version: 1, State: "draft", Trips: []d.Trip{result.Trip}, LockedStores: map[string]bool{}, UpdatedAt: s.clock.Now()}
+	if len(result.Conflicts) > 0 {
+		plan.State = "review"
+	}
 	if err := s.store.CommitPlan(ctx, 0, plan, nil, nil); err != nil {
 		return d.Plan{}, result.Conflicts, err
 	}

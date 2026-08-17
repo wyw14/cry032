@@ -199,8 +199,29 @@ func (r *Repository) Catalog(ctx context.Context) (app.Catalog, error) {
 	return catalog, json.Unmarshal(payload, &catalog)
 }
 
-func (r *Repository) ResourceAvailability(context.Context, string, string, time.Time, time.Time) ([]string, error) {
-	return nil, nil
+func (r *Repository) ResourceAvailability(ctx context.Context, vehicleID, driverID string, start, end time.Time) ([]string, error) {
+	catalog, err := r.Catalog(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var vehicle d.Vehicle
+	var driver d.Driver
+	for _, item := range catalog.Vehicles {
+		if item.ID == vehicleID {
+			vehicle = item
+			break
+		}
+	}
+	for _, item := range catalog.Drivers {
+		if item.ID == driverID {
+			driver = item
+			break
+		}
+	}
+	if vehicle.ID == "" || driver.ID == "" {
+		return nil, d.ErrNotFound
+	}
+	return d.AvailabilityConflicts(vehicle, driver, start, end), nil
 }
 
 func (r *Repository) SaveCatalog(ctx context.Context, catalog app.Catalog) error {
