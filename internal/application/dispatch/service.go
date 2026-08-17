@@ -27,6 +27,7 @@ type Store interface {
 	Events(context.Context, string) ([]d.ExecutionEvent, error)
 	PutChange(context.Context, d.ChangeOrder) error
 	Catalog(context.Context) (Catalog, error)
+	ResourceAvailability(context.Context, string, string, time.Time, time.Time) ([]string, error)
 	SaveCatalog(context.Context, Catalog) error
 	PutDemand(context.Context, d.Demand) error
 	GetDemand(context.Context, string) (d.Demand, error)

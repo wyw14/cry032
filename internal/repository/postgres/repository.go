@@ -199,6 +199,10 @@ func (r *Repository) Catalog(ctx context.Context) (app.Catalog, error) {
 	return catalog, json.Unmarshal(payload, &catalog)
 }
 
+func (r *Repository) ResourceAvailability(context.Context, string, string, time.Time, time.Time) ([]string, error) {
+	return nil, nil
+}
+
 func (r *Repository) SaveCatalog(ctx context.Context, catalog app.Catalog) error {
 	payload, err := json.Marshal(catalog)
 	if err != nil {
