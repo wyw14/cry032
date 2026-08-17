@@ -309,16 +309,13 @@ func (s *Store) Metrics(_ context.Context, filter app.MetricsFilter) (d.Fulfillm
 	result := d.FulfillmentMetrics{DepotID: filter.DepotID, ServiceDate: filter.ServiceDate}
 	err := s.inspect(func(data ledgerState) error {
 		for _, demand := range data.demands {
-			if filter.DepotID != "" && demand.DepotID != filter.DepotID {
-				continue
-			}
-			if filter.ServiceDate != "" && demand.ServiceDate != filter.ServiceDate {
+			if !metricsDemandMatches(data, demand, filter) {
 				continue
 			}
 			result.Total++
 			for _, tripEvents := range data.events {
 				for _, event := range tripEvents {
-					if event.DemandID != demand.ID {
+					if !metricsEventMatches(data, event, demand.ID, filter) {
 						continue
 					}
 					switch event.Kind {
@@ -333,13 +330,86 @@ func (s *Store) Metrics(_ context.Context, filter app.MetricsFilter) (d.Fulfillm
 			}
 		}
 		for _, alert := range data.alerts {
-			if alert.Code == "late_risk" {
+			if metricsAlertMatches(data, alert, filter) {
 				result.Late++
 			}
 		}
 		return nil
 	})
 	return result, err
+}
+
+func metricsDemandMatches(data ledgerState, demand d.Demand, filter app.MetricsFilter) bool {
+	if filter.DepotID != "" && demand.DepotID != filter.DepotID {
+		return false
+	}
+	if filter.ServiceDate != "" && demand.ServiceDate != filter.ServiceDate {
+		return false
+	}
+	if filter.RouteCode == "" {
+		return true
+	}
+	for _, plan := range data.plans {
+		for _, trip := range plan.Trips {
+			if trip.RouteCode == filter.RouteCode && slices.Contains(trip.DemandIDs, demand.ID) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func metricsEventMatches(data ledgerState, event d.ExecutionEvent, demandID string, filter app.MetricsFilter) bool {
+	if event.DemandID != demandID {
+		return false
+	}
+	if filter.RouteCode == "" {
+		return true
+	}
+	return metricsTripMatches(data, event.TripID, demandID, filter.RouteCode)
+}
+
+func metricsTripMatches(data ledgerState, tripID, demandID, routeCode string) bool {
+	for _, plan := range data.plans {
+		for _, trip := range plan.Trips {
+			if trip.ID == tripID && trip.RouteCode == routeCode && slices.Contains(trip.DemandIDs, demandID) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func metricsAlertMatches(data ledgerState, alert d.Alert, filter app.MetricsFilter) bool {
+	if alert.Code != "late_risk" {
+		return false
+	}
+	if alert.DemandID != "" {
+		demand, exists := data.demands[alert.DemandID]
+		if !exists || !metricsDemandMatches(data, demand, app.MetricsFilter{DepotID: filter.DepotID, ServiceDate: filter.ServiceDate}) {
+			return false
+		}
+		return filter.RouteCode == "" || metricsTripMatches(data, alert.TripID, alert.DemandID, filter.RouteCode)
+	}
+	for _, plan := range data.plans {
+		if filter.DepotID != "" && plan.DepotID != filter.DepotID {
+			continue
+		}
+		for _, trip := range plan.Trips {
+			if trip.ID != alert.TripID || (filter.RouteCode != "" && trip.RouteCode != filter.RouteCode) {
+				continue
+			}
+			if filter.ServiceDate == "" {
+				return true
+			}
+			for _, demandID := range trip.DemandIDs {
+				if demand, exists := data.demands[demandID]; exists && demand.ServiceDate == filter.ServiceDate {
+					return true
+				}
+			}
+		}
+	}
+	return filter.DepotID == "" && filter.ServiceDate == "" && filter.RouteCode == ""
 }
 
 func (s *Store) Remember(_ context.Context, key, value string) (string, error) {

@@ -329,14 +329,31 @@ func (r *Repository) Audit(ctx context.Context, entry d.AuditEntry) error {
 
 func (r *Repository) Metrics(ctx context.Context, filter app.MetricsFilter) (d.FulfillmentMetrics, error) {
 	result := d.FulfillmentMetrics{DepotID: filter.DepotID, ServiceDate: filter.ServiceDate}
-	if err := r.pool.QueryRow(ctx, `select count(*) from delivery_demands where ($1='' or depot_id=$1) and ($2='' or service_date=$2)`, filter.DepotID, filter.ServiceDate).Scan(&result.Total); err != nil {
+	if err := r.pool.QueryRow(ctx, `
+		select count(distinct d.id)
+		from delivery_demands d
+		where ($1='' or d.depot_id=$1)
+		  and ($2='' or d.service_date=$2)
+		  and ($3='' or exists (
+			select 1
+			from delivery_trips t
+			where t.payload->>'route_code'=$3
+			  and t.payload->'demand_ids' @> jsonb_build_array(d.id)
+		  ))`, filter.DepotID, filter.ServiceDate, filter.RouteCode).Scan(&result.Total); err != nil {
 		return result, err
 	}
-	rows, err := r.pool.Query(ctx, `select kind,count(distinct demand_id) from execution_events group by kind`)
+	rows, err := r.pool.Query(ctx, `
+		select e.kind, count(distinct e.demand_id)
+		from execution_events e
+		join delivery_demands d on d.id=e.demand_id
+		join delivery_trips t on t.id=e.trip_id
+		where ($1='' or d.depot_id=$1)
+		  and ($2='' or d.service_date=$2)
+		  and ($3='' or t.payload->>'route_code'=$3)
+		group by e.kind`, filter.DepotID, filter.ServiceDate, filter.RouteCode)
 	if err != nil {
 		return result, err
 	}
-	defer rows.Close()
 	for rows.Next() {
 		var kind string
 		var count int
@@ -352,8 +369,29 @@ func (r *Repository) Metrics(ctx context.Context, filter app.MetricsFilter) (d.F
 			result.Returned = count
 		}
 	}
-	_ = r.pool.QueryRow(ctx, `select count(*) from dispatch_alerts where code='late_risk'`).Scan(&result.Late)
-	return result, rows.Err()
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return result, err
+	}
+	rows.Close()
+	if err := r.pool.QueryRow(ctx, `
+		select count(distinct a.id)
+		from dispatch_alerts a
+		left join delivery_demands d on d.id=a.demand_id
+		left join delivery_trips t on t.id=a.trip_id
+		left join delivery_plans p on p.id=t.plan_id
+		where a.code='late_risk'
+		  and ($1='' or coalesce(d.depot_id,p.depot_id)=$1)
+		  and ($2='' or d.service_date=$2 or exists (
+			select 1
+			from delivery_demands d2
+			where t.payload->'demand_ids' @> jsonb_build_array(d2.id)
+			  and d2.service_date=$2
+		  ))
+		  and ($3='' or t.payload->>'route_code'=$3)`, filter.DepotID, filter.ServiceDate, filter.RouteCode).Scan(&result.Late); err != nil {
+		return result, err
+	}
+	return result, nil
 }
 
 func (r *Repository) Remember(ctx context.Context, key, value string) (string, error) {
