@@ -20,6 +20,23 @@ type Result struct {
 	Reasons   []string
 }
 
+// RouteFingerprintParts returns the stable, business-relevant fields of each
+// route leg so snapshot identity changes when a route is edited.
+func RouteFingerprintParts(legs []d.Leg) []string {
+	parts := make([]string, 0, len(legs)*6)
+	for _, leg := range legs {
+		parts = append(parts,
+			leg.RoadID,
+			leg.From,
+			leg.To,
+			fmt.Sprint(leg.Minutes),
+			leg.StartsAt.UTC().Format(time.RFC3339Nano),
+			leg.EndsAt.UTC().Format(time.RFC3339Nano),
+		)
+	}
+	return parts
+}
+
 func Solve(in Input, now time.Time) Result {
 	demands := append([]d.Demand(nil), in.Demands...)
 	sort.SliceStable(demands, func(i, j int) bool { return demands[i].Priority > demands[j].Priority })

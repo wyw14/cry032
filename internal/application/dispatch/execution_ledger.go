@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	d "github.com/wyw14/cry032/internal/domain/dispatch"
+	"github.com/wyw14/cry032/internal/service/solver"
 )
 
 type LedgerEntry struct {
@@ -59,6 +60,7 @@ func SnapshotFingerprint(snapshot d.Snapshot) string {
 	for _, trip := range snapshot.Trips {
 		parts = append(parts, trip.ID, trip.VehicleID, trip.DriverID, trip.State)
 		parts = append(parts, trip.DemandIDs...)
+		parts = append(parts, solver.RouteFingerprintParts(trip.Legs)...)
 	}
 	digest := sha256.Sum256([]byte(strings.Join(parts, "|")))
 	return hex.EncodeToString(digest[:])
