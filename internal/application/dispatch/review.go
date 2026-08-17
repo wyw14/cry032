@@ -65,6 +65,7 @@ func (s *Service) GetFulfillmentMetrics(ctx context.Context, actor d.Actor, filt
 	if !can(actor, d.RoleDispatcher, d.RoleReviewer) {
 		return d.FulfillmentMetrics{}, d.ErrForbidden
 	}
+	filter = normalizeMetricsFilter(filter)
 	if filter.ServiceDate != "" && len(filter.ServiceDate) != 10 {
 		return d.FulfillmentMetrics{}, fmt.Errorf("%w: invalid service date", d.ErrIncompatible)
 	}

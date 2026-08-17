@@ -9,3 +9,10 @@ paths:
     post:
       parameters: [{name: id, in: path, required: true, schema: {type: string}}]
       responses: {'204': {description: confirmed}, '409': {description: version conflict}}
+  /api/v1/metrics/fulfillment:
+    get:
+      parameters:
+        - {name: depot_id, in: query, schema: {type: string}}
+        - {name: service_date, in: query, schema: {type: string, format: date}}
+        - {name: route_code, in: query, schema: {type: string}}
+      responses: {'200': {description: fulfillment metrics scoped by depot, date, and route}}

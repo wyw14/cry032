@@ -69,6 +69,7 @@ type AlertPage struct {
 type MetricsFilter struct {
 	DepotID     string
 	ServiceDate string
+	RouteCode   string
 }
 
 type SeedData struct {

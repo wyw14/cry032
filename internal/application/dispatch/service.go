@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -49,6 +50,13 @@ type Service struct {
 
 func NewService(st Store, c Clock, l *zap.Logger) *Service {
 	return &Service{store: st, clock: c, logger: l}
+}
+
+func normalizeMetricsFilter(filter MetricsFilter) MetricsFilter {
+	filter.DepotID = strings.TrimSpace(filter.DepotID)
+	filter.ServiceDate = strings.TrimSpace(filter.ServiceDate)
+	filter.RouteCode = strings.TrimSpace(filter.RouteCode)
+	return filter
 }
 
 func can(actor d.Actor, roles ...d.Role) bool {

@@ -66,7 +66,7 @@ func (h *Handler) recalculateAlerts(c *gin.Context) {
 }
 
 func (h *Handler) fulfillmentMetrics(c *gin.Context) {
-	result, err := h.service.GetFulfillmentMetrics(c.Request.Context(), actorFrom(c), app.MetricsFilter{DepotID: c.Query("depot_id"), ServiceDate: c.Query("service_date")})
+	result, err := h.service.GetFulfillmentMetrics(c.Request.Context(), actorFrom(c), app.MetricsFilter{DepotID: c.Query("depot_id"), ServiceDate: c.Query("service_date"), RouteCode: c.Query("route_code")})
 	if err != nil {
 		h.fail(c, err)
 		return
