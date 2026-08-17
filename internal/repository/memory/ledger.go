@@ -265,7 +265,12 @@ func (s *Store) ListAlerts(_ context.Context, filter app.AlertFilter) ([]d.Alert
 		}
 		return nil
 	})
-	sort.SliceStable(items, func(left, right int) bool { return items[left].CreatedAt.After(items[right].CreatedAt) })
+	sort.SliceStable(items, func(left, right int) bool {
+		if items[left].CreatedAt.Equal(items[right].CreatedAt) {
+			return items[left].ID < items[right].ID
+		}
+		return items[left].CreatedAt.After(items[right].CreatedAt)
+	})
 	return items, err
 }
 

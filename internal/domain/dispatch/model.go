@@ -149,7 +149,7 @@ type ExecutionEvent struct {
 }
 
 func (e ExecutionEvent) HasTemperatureReading() bool {
-	return e.Temperature > 0 && !math.IsNaN(e.Temperature)
+	return e.Temperature != 0 && !math.IsNaN(e.Temperature) && !math.IsInf(e.Temperature, 0)
 }
 
 type Alert struct {

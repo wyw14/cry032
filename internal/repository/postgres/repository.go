@@ -257,7 +257,7 @@ func (r *Repository) PutAlert(ctx context.Context, alert d.Alert) error {
 }
 
 func (r *Repository) ListAlerts(ctx context.Context, filter app.AlertFilter) ([]d.Alert, error) {
-	rows, err := r.pool.Query(ctx, `select payload from dispatch_alerts where ($1='' or severity=$1) and ($2='' or status=$2) order by created_at desc`, filter.Severity, filter.Status)
+	rows, err := r.pool.Query(ctx, `select payload from dispatch_alerts where ($1='' or severity=$1) and ($2='' or status=$2) order by created_at desc,id`, filter.Severity, filter.Status)
 	if err != nil {
 		return nil, err
 	}
