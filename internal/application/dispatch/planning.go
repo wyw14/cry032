@@ -206,7 +206,7 @@ func (s *Service) ConfirmAs(ctx context.Context, actor d.Actor, meta RequestMeta
 	if overlapTrips(relevant) {
 		return fmt.Errorf("%w: vehicle has overlapping trips", d.ErrIncompatible)
 	}
-	if err := s.Confirm(ctx, id, base); err != nil {
+	if err := s.store.ConfirmPlan(ctx, id, base, s.clock.Now()); err != nil {
 		return err
 	}
 	return s.audit(ctx, actor, meta, "plan.confirm", "plan", id)

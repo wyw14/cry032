@@ -21,6 +21,7 @@ type Store interface {
 	GetPlan(context.Context, string) (d.Plan, error)
 	ListPlans(context.Context, PlanFilter) ([]d.Plan, error)
 	CommitPlan(context.Context, int64, d.Plan, *d.Snapshot, *d.ChangeOrder) error
+	ConfirmPlan(context.Context, string, int64, time.Time) error
 	PutSnapshot(context.Context, d.Snapshot) error
 	GetSnapshot(context.Context, string, int64) (d.Snapshot, error)
 	AppendEvent(context.Context, d.ExecutionEvent) error

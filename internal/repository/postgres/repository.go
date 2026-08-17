@@ -133,6 +133,21 @@ func (r *Repository) CommitPlan(ctx context.Context, expected int64, next d.Plan
 	return tx.Commit(ctx)
 }
 
+func (r *Repository) ConfirmPlan(ctx context.Context, planID string, expectedVersion int64, at time.Time) error {
+	plan, err := r.GetPlan(ctx, planID)
+	if err != nil {
+		return err
+	}
+	if plan.Version != expectedVersion || plan.State != "draft" {
+		return d.ErrConflict
+	}
+	plan.State = "confirmed"
+	plan.Version++
+	plan.UpdatedAt = at
+	snapshot := d.Snapshot{PlanID: plan.ID, Version: plan.Version, Trips: plan.Trips, CreatedAt: at}
+	return r.CommitPlan(ctx, expectedVersion, plan, &snapshot, nil)
+}
+
 func (r *Repository) PutSnapshot(ctx context.Context, snapshot d.Snapshot) error {
 	payload, err := json.Marshal(snapshot)
 	if err != nil {
