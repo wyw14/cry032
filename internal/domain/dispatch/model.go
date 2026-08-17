@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -146,6 +147,11 @@ type ExecutionEvent struct {
 	Temperature float64   `json:"temperature"`
 	RecordedBy  string    `json:"recorded_by"`
 }
+
+func (e ExecutionEvent) HasTemperatureReading() bool {
+	return e.Temperature > 0 && !math.IsNaN(e.Temperature)
+}
+
 type Alert struct {
 	ID         string     `json:"id"`
 	Code       string     `json:"code"`

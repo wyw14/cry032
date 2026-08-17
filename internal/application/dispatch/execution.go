@@ -35,7 +35,11 @@ func (s *Service) RecordEventAs(ctx context.Context, actor d.Actor, meta Request
 		return err
 	}
 	if event.Kind == "exception" {
-		alert := d.Alert{ID: "alert-" + event.ID, Code: "execution_exception", TripID: event.TripID, DemandID: event.DemandID, Message: event.Reason, Severity: "high", Status: "open", CreatedAt: event.At}
+		code := "execution_exception"
+		if event.HasTemperatureReading() {
+			code = "temperature_deviation"
+		}
+		alert := d.Alert{ID: "alert-" + event.ID, Code: code, TripID: event.TripID, DemandID: event.DemandID, Message: event.Reason, Severity: "high", Status: "open", CreatedAt: event.At}
 		if err := s.store.PutAlert(ctx, alert); err != nil {
 			return err
 		}
