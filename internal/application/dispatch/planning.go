@@ -189,23 +189,6 @@ func (s *Service) ConfirmAs(ctx context.Context, actor d.Actor, meta RequestMeta
 	if !can(actor, d.RoleDispatcher) {
 		return d.ErrForbidden
 	}
-	plans, err := s.store.ListPlans(ctx, PlanFilter{})
-	if err != nil {
-		return err
-	}
-	target, err := s.store.GetPlan(ctx, id)
-	if err != nil {
-		return err
-	}
-	relevant := []d.Plan{target}
-	for _, plan := range plans {
-		if plan.ID != id && (plan.State == "confirmed" || plan.State == "executing") {
-			relevant = append(relevant, plan)
-		}
-	}
-	if overlapTrips(relevant) {
-		return fmt.Errorf("%w: vehicle has overlapping trips", d.ErrIncompatible)
-	}
 	if err := s.store.ConfirmPlan(ctx, id, base, s.clock.Now()); err != nil {
 		return err
 	}

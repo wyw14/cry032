@@ -134,18 +134,102 @@ func (r *Repository) CommitPlan(ctx context.Context, expected int64, next d.Plan
 }
 
 func (r *Repository) ConfirmPlan(ctx context.Context, planID string, expectedVersion int64, at time.Time) error {
-	plan, err := r.GetPlan(ctx, planID)
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
 	if err != nil {
 		return err
 	}
-	if plan.Version != expectedVersion || plan.State != "draft" {
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var payload []byte
+	if err := tx.QueryRow(ctx, `select payload from delivery_plans where id=$1 for update`, planID).Scan(&payload); err != nil {
+		return mapNotFound(err)
+	}
+	var current d.Plan
+	if err := json.Unmarshal(payload, &current); err != nil {
+		return err
+	}
+	if current.Version != expectedVersion || current.State != "draft" {
 		return d.ErrConflict
 	}
-	plan.State = "confirmed"
-	plan.Version++
-	plan.UpdatedAt = at
-	snapshot := d.Snapshot{PlanID: plan.ID, Version: plan.Version, Trips: plan.Trips, CreatedAt: at}
-	return r.CommitPlan(ctx, expectedVersion, plan, &snapshot, nil)
+
+	vehicleSet := make(map[string]struct{})
+	for _, trip := range current.Trips {
+		if trip.VehicleID != "" {
+			vehicleSet[trip.VehicleID] = struct{}{}
+		}
+	}
+	vehicleIDs := make([]string, 0, len(vehicleSet))
+	for vehicleID := range vehicleSet {
+		vehicleIDs = append(vehicleIDs, vehicleID)
+	}
+	sort.Strings(vehicleIDs)
+	for _, vehicleID := range vehicleIDs {
+		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext($1))`, vehicleID); err != nil {
+			return err
+		}
+	}
+
+	active := make([]d.Plan, 0)
+	if len(vehicleIDs) > 0 {
+		rows, queryErr := tx.Query(ctx, `
+			select distinct p.payload
+			from delivery_plans p
+			join delivery_trips t on t.plan_id=p.id
+			where p.id<>$1 and p.state in ('confirmed','executing')
+			  and t.vehicle_id=any($2::text[])`, planID, vehicleIDs)
+		if queryErr != nil {
+			return queryErr
+		}
+		for rows.Next() {
+			var activePayload []byte
+			if scanErr := rows.Scan(&activePayload); scanErr != nil {
+				rows.Close()
+				return scanErr
+			}
+			var plan d.Plan
+			if decodeErr := json.Unmarshal(activePayload, &plan); decodeErr != nil {
+				rows.Close()
+				return decodeErr
+			}
+			active = append(active, plan)
+		}
+		rowsErr := rows.Err()
+		rows.Close()
+		if rowsErr != nil {
+			return rowsErr
+		}
+	}
+	if len(d.VehicleWindowConflicts(current, active)) > 0 {
+		return d.ErrIncompatible
+	}
+
+	next := current.Copy()
+	next.State = "confirmed"
+	next.Version++
+	next.UpdatedAt = at
+	nextPayload, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	command, err := tx.Exec(ctx, `
+		update delivery_plans
+		set version=$2,state=$3,payload=$4,updated_at=$5
+		where id=$1 and version=$6 and state='draft'`, next.ID, next.Version, next.State, nextPayload, next.UpdatedAt, expectedVersion)
+	if err != nil {
+		return err
+	}
+	if command.RowsAffected() != 1 {
+		return d.ErrConflict
+	}
+	snapshot := d.Snapshot{PlanID: next.ID, Version: next.Version, Trips: next.Trips, CreatedAt: at}
+	snapshotPayload, err := json.Marshal(snapshot)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `insert into plan_snapshots(plan_id,version,payload,created_at) values($1,$2,$3,$4)`, snapshot.PlanID, snapshot.Version, snapshotPayload, snapshot.CreatedAt); err != nil {
+		return mapConflict(err)
+	}
+	return tx.Commit(ctx)
 }
 
 func (r *Repository) PutSnapshot(ctx context.Context, snapshot d.Snapshot) error {
