@@ -206,6 +206,32 @@ func (s *Store) PutDemand(_ context.Context, demand d.Demand) error {
 	})
 }
 
+func (s *Store) CreateDemandAtomic(ctx context.Context, key string, demand d.Demand, audit d.AuditEntry) (d.Demand, error) {
+	if err := ctx.Err(); err != nil {
+		return d.Demand{}, err
+	}
+	var result d.Demand
+	err := s.mutate(func(data *ledgerState) error {
+		if previous := data.idempotency[key]; previous != "" {
+			existing, ok := data.demands[previous]
+			if !ok {
+				return d.ErrConflict
+			}
+			result = existing
+			return nil
+		}
+		if _, exists := data.demands[demand.ID]; exists {
+			return d.ErrConflict
+		}
+		data.demands[demand.ID] = demand
+		data.audits = append(data.audits, audit)
+		data.idempotency[key] = demand.ID
+		result = demand
+		return nil
+	})
+	return result, err
+}
+
 func (s *Store) GetDemand(_ context.Context, demandID string) (d.Demand, error) {
 	var result d.Demand
 	err := s.inspect(func(data ledgerState) error {

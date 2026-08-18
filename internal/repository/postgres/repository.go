@@ -217,6 +217,51 @@ func (r *Repository) PutDemand(ctx context.Context, demand d.Demand) error {
 	return err
 }
 
+func (r *Repository) CreateDemandAtomic(ctx context.Context, key string, demand d.Demand, audit d.AuditEntry) (d.Demand, error) {
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+	if err != nil {
+		return d.Demand{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	command, err := tx.Exec(ctx, `insert into idempotency_keys(key,value,created_at) values($1,$2,now()) on conflict do nothing`, key, demand.ID)
+	if err != nil {
+		return d.Demand{}, err
+	}
+	if command.RowsAffected() == 0 {
+		var existingID string
+		if err := tx.QueryRow(ctx, `select value from idempotency_keys where key=$1`, key).Scan(&existingID); err != nil {
+			return d.Demand{}, err
+		}
+		var payload []byte
+		if err := tx.QueryRow(ctx, `select payload from delivery_demands where id=$1`, existingID).Scan(&payload); err != nil {
+			return d.Demand{}, mapNotFound(err)
+		}
+		var existing d.Demand
+		if err := json.Unmarshal(payload, &existing); err != nil {
+			return d.Demand{}, err
+		}
+		return existing, tx.Commit(ctx)
+	}
+	demandPayload, err := json.Marshal(demand)
+	if err != nil {
+		return d.Demand{}, err
+	}
+	if _, err := tx.Exec(ctx, `insert into delivery_demands(id,depot_id,store_id,service_date,zone,status,payload,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)`, demand.ID, demand.DepotID, demand.StoreID, demand.ServiceDate, demand.Zone, demand.Status, demandPayload, demand.CreatedAt); err != nil {
+		return d.Demand{}, mapConflict(err)
+	}
+	auditPayload, err := json.Marshal(audit)
+	if err != nil {
+		return d.Demand{}, err
+	}
+	if _, err := tx.Exec(ctx, `insert into audit_events(id,actor_id,action,resource,resource_id,request_id,payload,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)`, audit.ID, audit.ActorID, audit.Action, audit.Resource, audit.ResourceID, audit.RequestID, auditPayload, audit.At); err != nil {
+		return d.Demand{}, mapConflict(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return d.Demand{}, err
+	}
+	return demand, nil
+}
+
 func (r *Repository) GetDemand(ctx context.Context, id string) (d.Demand, error) {
 	var payload []byte
 	if err := r.pool.QueryRow(ctx, `select payload from delivery_demands where id=$1`, id).Scan(&payload); err != nil {

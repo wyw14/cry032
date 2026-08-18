@@ -10,6 +10,10 @@ import (
 	d "github.com/wyw14/cry032/internal/domain/dispatch"
 )
 
+type demandCreator interface {
+	CreateDemandAtomic(context.Context, string, d.Demand, d.AuditEntry) (d.Demand, error)
+}
+
 func (s *Service) CreateDemand(ctx context.Context, actor d.Actor, meta RequestMeta, demand d.Demand) (d.Demand, error) {
 	if !can(actor, d.RoleDispatcher) {
 		return d.Demand{}, d.ErrForbidden
@@ -23,12 +27,6 @@ func (s *Service) CreateDemand(ctx context.Context, actor d.Actor, meta RequestM
 	if meta.IdempotencyKey == "" {
 		return d.Demand{}, fmt.Errorf("%w: idempotency key required", d.ErrIncompatible)
 	}
-	key := strings.Join([]string{actor.ID, "create-demand", meta.IdempotencyKey}, ":")
-	if existingID, err := s.store.Remember(ctx, key, demand.ID); err != nil {
-		return d.Demand{}, err
-	} else if existingID != "" {
-		return s.store.GetDemand(ctx, existingID)
-	}
 	catalog, err := s.store.Catalog(ctx)
 	if err != nil {
 		return d.Demand{}, err
@@ -39,6 +37,16 @@ func (s *Service) CreateDemand(ctx context.Context, actor d.Actor, meta RequestM
 	demand.Status = "pending"
 	demand.CreatedBy = actor.ID
 	demand.CreatedAt = s.clock.Now()
+	key := strings.Join([]string{actor.ID, "create-demand", meta.IdempotencyKey}, ":")
+	audit := d.AuditEntry{ID: meta.RequestID + ":demand.create", ActorID: actor.ID, Action: "demand.create", Resource: "demand", ResourceID: demand.ID, RequestID: meta.RequestID, At: s.clock.Now()}
+	if creator, ok := s.store.(demandCreator); ok {
+		return creator.CreateDemandAtomic(ctx, key, demand, audit)
+	}
+	if existingID, err := s.store.Remember(ctx, key, demand.ID); err != nil {
+		return d.Demand{}, err
+	} else if existingID != "" {
+		return s.store.GetDemand(ctx, existingID)
+	}
 	if err := s.store.PutDemand(ctx, demand); err != nil {
 		return d.Demand{}, err
 	}
