@@ -30,6 +30,7 @@ type Store interface {
 	SaveCatalog(context.Context, Catalog) error
 	PutDemand(context.Context, d.Demand) error
 	GetDemand(context.Context, string) (d.Demand, error)
+	CreateDemandAtomic(context.Context, string, d.Demand, d.AuditEntry) (d.Demand, error)
 	ListDemands(context.Context, DemandFilter) ([]d.Demand, error)
 	PutAlert(context.Context, d.Alert) error
 	ListAlerts(context.Context, AlertFilter) ([]d.Alert, error)

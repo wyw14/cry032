@@ -24,11 +24,6 @@ func (s *Service) CreateDemand(ctx context.Context, actor d.Actor, meta RequestM
 		return d.Demand{}, fmt.Errorf("%w: idempotency key required", d.ErrIncompatible)
 	}
 	key := strings.Join([]string{actor.ID, "create-demand", meta.IdempotencyKey}, ":")
-	if existingID, err := s.store.Remember(ctx, key, demand.ID); err != nil {
-		return d.Demand{}, err
-	} else if existingID != "" {
-		return s.store.GetDemand(ctx, existingID)
-	}
 	catalog, err := s.store.Catalog(ctx)
 	if err != nil {
 		return d.Demand{}, err
@@ -39,13 +34,8 @@ func (s *Service) CreateDemand(ctx context.Context, actor d.Actor, meta RequestM
 	demand.Status = "pending"
 	demand.CreatedBy = actor.ID
 	demand.CreatedAt = s.clock.Now()
-	if err := s.store.PutDemand(ctx, demand); err != nil {
-		return d.Demand{}, err
-	}
-	if err := s.audit(ctx, actor, meta, "demand.create", "demand", demand.ID); err != nil {
-		return d.Demand{}, err
-	}
-	return demand, nil
+	auditEntry := d.AuditEntry{ID: meta.RequestID + ":demand.create", ActorID: actor.ID, Action: "demand.create", Resource: "demand", ResourceID: demand.ID, RequestID: meta.RequestID, At: s.clock.Now()}
+	return s.store.CreateDemandAtomic(ctx, key, demand, auditEntry)
 }
 
 func (s *Service) ListDemands(ctx context.Context, actor d.Actor, filter DemandFilter) (DemandPage, error) {

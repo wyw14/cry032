@@ -226,6 +226,61 @@ func (r *Repository) GetDemand(ctx context.Context, id string) (d.Demand, error)
 	return demand, json.Unmarshal(payload, &demand)
 }
 
+// CreateDemandAtomic reserves the idempotency key, inserts the demand, and
+// records the audit entry inside a single serializable transaction. Without
+// the tx boundary a concurrent retry could observe the idempotency row
+// before the demand landed and return ErrNotFound for its own cached id.
+func (r *Repository) CreateDemandAtomic(ctx context.Context, key string, demand d.Demand, audit d.AuditEntry) (d.Demand, error) {
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+	if err != nil {
+		return d.Demand{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var previous string
+	var existed bool
+	if err := tx.QueryRow(ctx, `with inserted as (
+		insert into idempotency_keys(key,value,created_at) values($1,$2,now()) on conflict do nothing returning value
+	) select value,false from inserted union all select value,true from idempotency_keys where key=$1 limit 1`, key, demand.ID).Scan(&previous, &existed); err != nil {
+		return d.Demand{}, err
+	}
+	if existed {
+		var payload []byte
+		if err := tx.QueryRow(ctx, `select payload from delivery_demands where id=$1`, previous).Scan(&payload); err != nil {
+			return d.Demand{}, mapNotFound(err)
+		}
+		var existing d.Demand
+		if err := json.Unmarshal(payload, &existing); err != nil {
+			return d.Demand{}, err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return d.Demand{}, err
+		}
+		return existing, nil
+	}
+
+	payload, err := json.Marshal(demand)
+	if err != nil {
+		return d.Demand{}, err
+	}
+	if _, err := tx.Exec(ctx, `insert into delivery_demands(id,depot_id,store_id,service_date,zone,status,payload,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)`, demand.ID, demand.DepotID, demand.StoreID, demand.ServiceDate, demand.Zone, demand.Status, payload, demand.CreatedAt); err != nil {
+		return d.Demand{}, mapConflict(err)
+	}
+
+	auditPayload, err := json.Marshal(audit)
+	if err != nil {
+		return d.Demand{}, err
+	}
+	if _, err := tx.Exec(ctx, `insert into audit_events(id,actor_id,action,resource,resource_id,request_id,payload,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)`, audit.ID, audit.ActorID, audit.Action, audit.Resource, audit.ResourceID, audit.RequestID, auditPayload, audit.At); err != nil {
+		return d.Demand{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return d.Demand{}, err
+	}
+	return demand, nil
+}
+
 func (r *Repository) ListDemands(ctx context.Context, filter app.DemandFilter) ([]d.Demand, error) {
 	rows, err := r.pool.Query(ctx, `select payload from delivery_demands where ($1='' or depot_id=$1) and ($2='' or service_date=$2) and ($3='' or status=$3) and ($4='' or zone=$4)`, filter.DepotID, filter.ServiceDate, filter.Status, filter.Zone)
 	if err != nil {

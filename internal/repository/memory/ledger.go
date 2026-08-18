@@ -219,6 +219,33 @@ func (s *Store) GetDemand(_ context.Context, demandID string) (d.Demand, error) 
 	return result, err
 }
 
+// CreateDemandAtomic reserves the idempotency key and persists the demand
+// and audit entry within the same mutate boundary, so concurrent callers
+// either observe a fully committed demand or their own creation — never a
+// half-visible idempotency record pointing at a demand that has not landed.
+func (s *Store) CreateDemandAtomic(_ context.Context, key string, demand d.Demand, audit d.AuditEntry) (d.Demand, error) {
+	var result d.Demand
+	err := s.mutate(func(data *ledgerState) error {
+		if previous := data.idempotency[key]; previous != "" {
+			existing, exists := data.demands[previous]
+			if !exists {
+				return d.ErrNotFound
+			}
+			result = existing
+			return nil
+		}
+		if _, exists := data.demands[demand.ID]; exists {
+			return d.ErrConflict
+		}
+		data.idempotency[key] = demand.ID
+		data.demands[demand.ID] = demand
+		data.audits = append(data.audits, audit)
+		result = demand
+		return nil
+	})
+	return result, err
+}
+
 func (s *Store) ListDemands(_ context.Context, filter app.DemandFilter) ([]d.Demand, error) {
 	items := make([]d.Demand, 0)
 	err := s.inspect(func(data ledgerState) error {
