@@ -375,20 +375,11 @@ func cloneCatalog(source app.Catalog) app.Catalog {
 }
 
 func clonePlan(source d.Plan) d.Plan {
-	copyOfPlan := source.Copy()
-	copyOfPlan.LockedStores = maps.Clone(source.LockedStores)
-	return copyOfPlan
+	return d.ClonePlan(source)
 }
 
 func cloneSnapshot(source d.Snapshot) d.Snapshot {
-	copyOfSnapshot := source
-	copyOfSnapshot.Trips = make([]d.Trip, len(source.Trips))
-	for index, trip := range source.Trips {
-		copyOfSnapshot.Trips[index] = trip
-		copyOfSnapshot.Trips[index].DemandIDs = slices.Clone(trip.DemandIDs)
-		copyOfSnapshot.Trips[index].Legs = slices.Clone(trip.Legs)
-	}
-	return copyOfSnapshot
+	return d.CloneSnapshot(source)
 }
 
 func snapshotKey(planID string, version int64) string {

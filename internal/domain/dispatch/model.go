@@ -3,7 +3,6 @@ package dispatch
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -240,13 +239,7 @@ func (t Trip) WindowOverlaps(other Trip) bool {
 	return !t.StartsAt.IsZero() && !other.StartsAt.IsZero() && Overlap(t.StartsAt, t.EndsAt, other.StartsAt, other.EndsAt)
 }
 func (p Plan) Copy() Plan {
-	p.Trips = slices.Clone(p.Trips)
-	p.LockedStores = maps.Clone(p.LockedStores)
-	for index := range p.Trips {
-		p.Trips[index].DemandIDs = slices.Clone(p.Trips[index].DemandIDs)
-		p.Trips[index].Legs = slices.Clone(p.Trips[index].Legs)
-	}
-	return p
+	return ClonePlan(p)
 }
 func Metrics(events []ExecutionEvent) map[string]int {
 	counts, completed := map[string]int{}, map[string]struct{}{}
