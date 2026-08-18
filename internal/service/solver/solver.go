@@ -30,6 +30,9 @@ func SolveContext(ctx context.Context, in Input, now time.Time) Result {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	if err := ctx.Err(); err != nil {
+		return Result{Err: err}
+	}
 	demands := append([]d.Demand(nil), in.Demands...)
 	sort.SliceStable(demands, func(i, j int) bool { return demands[i].Priority > demands[j].Priority })
 	trip := d.Trip{ID: "candidate-" + in.Vehicle.ID, VehicleID: in.Vehicle.ID, DriverID: in.Driver.ID, State: "planned"}
@@ -68,6 +71,9 @@ func SolveContext(ctx context.Context, in Input, now time.Time) Result {
 	tripEnds := tripStarts
 	workMinutes := 0
 	for _, item := range demands {
+		if err := ctx.Err(); err != nil {
+			return Result{Trip: trip, Conflicts: conflicts, Reasons: reasons, Err: err}
+		}
 		if item.ID == "" || item.Weight <= 0 || item.WindowStart.IsZero() || !item.WindowStart.Before(item.WindowEnd) {
 			conflicts = append(conflicts, fmt.Sprintf("demand %s is invalid", item.ID))
 			continue
@@ -124,6 +130,9 @@ func SolveContext(ctx context.Context, in Input, now time.Time) Result {
 	trip.EndsAt = tripEnds
 	if len(trip.DemandIDs) > 0 {
 		trip.SnapshotVersion = 1
+	}
+	if err := ctx.Err(); err != nil {
+		return Result{Trip: trip, Conflicts: conflicts, Reasons: reasons, Err: err}
 	}
 	return Result{Trip: trip, Conflicts: conflicts, Reasons: reasons}
 }

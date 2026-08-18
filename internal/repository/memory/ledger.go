@@ -50,7 +50,10 @@ func (s *Store) mutate(operation func(*ledgerState) error) error {
 	return operation(&s.data)
 }
 
-func (s *Store) PutPlan(_ context.Context, plan d.Plan) error {
+func (s *Store) PutPlan(ctx context.Context, plan d.Plan) error {
+	if err := contextStatus(ctx); err != nil {
+		return err
+	}
 	return s.mutate(func(data *ledgerState) error {
 		current, exists := data.plans[plan.ID]
 		if exists && plan.Version <= current.Version {
@@ -61,7 +64,10 @@ func (s *Store) PutPlan(_ context.Context, plan d.Plan) error {
 	})
 }
 
-func (s *Store) GetPlan(_ context.Context, planID string) (d.Plan, error) {
+func (s *Store) GetPlan(ctx context.Context, planID string) (d.Plan, error) {
+	if err := contextStatus(ctx); err != nil {
+		return d.Plan{}, err
+	}
 	var result d.Plan
 	err := s.inspect(func(data ledgerState) error {
 		plan, exists := data.plans[planID]
@@ -97,7 +103,10 @@ func (s *Store) ListPlans(_ context.Context, filter app.PlanFilter) ([]d.Plan, e
 	return items, err
 }
 
-func (s *Store) CommitPlan(_ context.Context, expectedVersion int64, next d.Plan, snapshot *d.Snapshot, change *d.ChangeOrder) error {
+func (s *Store) CommitPlan(ctx context.Context, expectedVersion int64, next d.Plan, snapshot *d.Snapshot, change *d.ChangeOrder) error {
+	if err := contextStatus(ctx); err != nil {
+		return err
+	}
 	return s.mutate(func(data *ledgerState) error {
 		current, exists := data.plans[next.ID]
 		creating := expectedVersion == 0
@@ -180,7 +189,10 @@ func (s *Store) PutChange(_ context.Context, order d.ChangeOrder) error {
 	})
 }
 
-func (s *Store) Catalog(context.Context) (app.Catalog, error) {
+func (s *Store) Catalog(ctx context.Context) (app.Catalog, error) {
+	if err := contextStatus(ctx); err != nil {
+		return app.Catalog{}, err
+	}
 	var result app.Catalog
 	err := s.inspect(func(data ledgerState) error {
 		result = cloneCatalog(data.catalog)
@@ -206,7 +218,10 @@ func (s *Store) PutDemand(_ context.Context, demand d.Demand) error {
 	})
 }
 
-func (s *Store) GetDemand(_ context.Context, demandID string) (d.Demand, error) {
+func (s *Store) GetDemand(ctx context.Context, demandID string) (d.Demand, error) {
+	if err := contextStatus(ctx); err != nil {
+		return d.Demand{}, err
+	}
 	var result d.Demand
 	err := s.inspect(func(data ledgerState) error {
 		demand, exists := data.demands[demandID]
@@ -298,7 +313,10 @@ func (s *Store) Reviews(_ context.Context, planID string) ([]d.ReviewNote, error
 	return result, err
 }
 
-func (s *Store) Audit(_ context.Context, entry d.AuditEntry) error {
+func (s *Store) Audit(ctx context.Context, entry d.AuditEntry) error {
+	if err := contextStatus(ctx); err != nil {
+		return err
+	}
 	return s.mutate(func(data *ledgerState) error {
 		data.audits = append(data.audits, entry)
 		return nil
@@ -342,7 +360,10 @@ func (s *Store) Metrics(_ context.Context, filter app.MetricsFilter) (d.Fulfillm
 	return result, err
 }
 
-func (s *Store) Remember(_ context.Context, key, value string) (string, error) {
+func (s *Store) Remember(ctx context.Context, key, value string) (string, error) {
+	if err := contextStatus(ctx); err != nil {
+		return "", err
+	}
 	var previous string
 	err := s.mutate(func(data *ledgerState) error {
 		previous = data.idempotency[key]
@@ -352,6 +373,18 @@ func (s *Store) Remember(_ context.Context, key, value string) (string, error) {
 		return nil
 	})
 	return previous, err
+}
+
+func contextStatus(ctx context.Context) error {
+	if ctx == nil {
+		return nil
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+		return nil
+	}
 }
 
 func (s *Store) RememberValue(_ context.Context, key, value string) error {

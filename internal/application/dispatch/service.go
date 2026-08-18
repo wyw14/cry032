@@ -61,6 +61,9 @@ func can(actor d.Actor, roles ...d.Role) bool {
 }
 
 func (s *Service) audit(ctx context.Context, actor d.Actor, meta RequestMeta, action, resource, resourceID string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	return s.store.Audit(ctx, d.AuditEntry{ID: meta.RequestID + ":" + action, ActorID: actor.ID, Action: action, Resource: resource, ResourceID: resourceID, RequestID: meta.RequestID, At: s.clock.Now()})
 }
 func (s *Service) Solve(ctx context.Context, planID, depot string, in solver.Input) (d.Plan, []string, error) {
