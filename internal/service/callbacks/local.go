@@ -21,7 +21,6 @@ func (l *Local) Publish(ctx context.Context, event Event) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	event.Payload = clone(event.Payload)
 	l.mu.Lock()
 	l.events = append(l.events, event)
 	l.mu.Unlock()
@@ -32,9 +31,6 @@ func (l *Local) Events() []Event {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 	items := append([]Event(nil), l.events...)
-	for index := range items {
-		items[index].Payload = clone(items[index].Payload)
-	}
 	return items
 }
 

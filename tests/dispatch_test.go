@@ -5,12 +5,25 @@ import (
 	app "github.com/wyw14/cry032/internal/application/dispatch"
 	d "github.com/wyw14/cry032/internal/domain/dispatch"
 	"github.com/wyw14/cry032/internal/repository/memory"
+	"github.com/wyw14/cry032/internal/service/callbacks"
 	"github.com/wyw14/cry032/internal/service/solver"
 	"go.uber.org/zap"
 	"sync"
 	"testing"
 	"time"
 )
+
+func TestCallbackHistoryIsImmutableEvidence013(t *testing.T) {
+	adapter := &callbacks.Local{}
+	payload := map[string]string{"state": "confirmed"}
+	if err := adapter.Publish(context.Background(), callbacks.Event{Topic: "plan.confirmed", ResourceID: "plan-013", Payload: payload}); err != nil {
+		t.Fatal(err)
+	}
+	payload["state"] = "cancelled"
+	if events := adapter.Events(); len(events) != 1 || events[0].Payload["state"] != "confirmed" {
+		t.Fatalf("callback history changed through caller alias: %#v", events)
+	}
+}
 
 type clock struct{}
 
