@@ -26,6 +26,10 @@ func TestSolverSeparatesTemperatureCapacity(t *testing.T) {
 		t.Fatalf("expected one compatible demand and one conflict: %#v", r)
 	}
 }
+
+func TestConcurrentCatalogChangesAreBothRetained012(t *testing.T) {
+	checkConcurrentCatalogChangesAreBothRetained012(t)
+}
 func TestConfirmedPlanUsesOptimisticVersion(t *testing.T) {
 	s := setup()
 	p, _, err := s.Solve(context.Background(), "p1", "d1", input())

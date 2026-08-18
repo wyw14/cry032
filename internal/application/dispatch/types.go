@@ -11,6 +11,8 @@ type RequestMeta struct {
 	IdempotencyKey string
 }
 
+type CatalogMutation func(*Catalog) error
+
 type Catalog struct {
 	Depots    []d.Depot    `json:"depots"`
 	Stores    []d.Store    `json:"stores"`
