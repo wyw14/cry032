@@ -19,20 +19,20 @@ func (s *Service) RecordEventAs(ctx context.Context, actor d.Actor, meta Request
 	if event.ID == "" {
 		event.ID = meta.RequestID + ":" + event.TripID + ":" + event.DemandID + ":" + event.Kind
 	}
-	if meta.IdempotencyKey != "" {
-		key := strings.Join([]string{actor.ID, "execution-event", meta.IdempotencyKey}, ":")
-		if existing, err := s.store.Remember(ctx, key, event.ID); err != nil {
-			return err
-		} else if existing != "" {
-			return nil
-		}
-	}
 	event.RecordedBy = actor.ID
 	if event.At.IsZero() {
 		event.At = s.clock.Now()
 	}
 	if err := s.RecordEvent(ctx, event); err != nil {
 		return err
+	}
+	if meta.IdempotencyKey != "" {
+		key := strings.Join([]string{actor.ID, "execution-event", meta.IdempotencyKey}, ":")
+		if existing, err := s.store.Remember(ctx, key, event.ID); err != nil {
+			return err
+		} else if existing != "" && existing != event.ID {
+			return nil
+		}
 	}
 	if event.Kind == "exception" {
 		alert := d.Alert{ID: "alert-" + event.ID, Code: "execution_exception", TripID: event.TripID, DemandID: event.DemandID, Message: event.Reason, Severity: "high", Status: "open", CreatedAt: event.At}
