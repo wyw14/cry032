@@ -59,18 +59,8 @@ func NewRouter(service *app.Service, logger *zap.Logger) *gin.Engine {
 }
 
 func (h *Handler) fail(c *gin.Context, err error) {
-	status, code, message := stdhttp.StatusInternalServerError, "INTERNAL", "服务内部错误"
-	switch {
-	case errors.Is(err, d.ErrNotFound):
-		status, code, message = stdhttp.StatusNotFound, "NOT_FOUND", "资源不存在"
-	case errors.Is(err, d.ErrForbidden):
-		status, code, message = stdhttp.StatusForbidden, "FORBIDDEN", "没有执行该操作的权限"
-	case errors.Is(err, d.ErrConflict), errors.Is(err, d.ErrDuplicate):
-		status, code, message = stdhttp.StatusConflict, "CONFLICT", "资源版本或幂等键冲突"
-	case errors.Is(err, d.ErrInvalidEvent), errors.Is(err, d.ErrInvalidState), errors.Is(err, d.ErrIncompatible):
-		status, code, message = stdhttp.StatusUnprocessableEntity, "BUSINESS_RULE_VIOLATION", err.Error()
-	}
-	c.JSON(status, gin.H{"code": code, "message": message, "fields": []fieldError{}, "request_id": c.GetString("request_id")})
+	contract := classifyError(err)
+	c.JSON(contract.Status, contract.body(c.GetString("request_id")))
 }
 
 func (h *Handler) bind(c *gin.Context, target any) bool {
