@@ -8,3 +8,7 @@ func TestAPIContractUsesVersionedPrefix(t *testing.T) {
 		t.Fatal("route is not versioned")
 	}
 }
+
+func TestCancelledPlanGenerationDoesNotPersist006(t *testing.T) {
+	checkCancelledPlanGenerationDoesNotPersist006(t)
+}

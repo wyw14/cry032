@@ -1,6 +1,7 @@
 package solver
 
 import (
+	"context"
 	"fmt"
 	d "github.com/wyw14/cry032/internal/domain/dispatch"
 	"sort"
@@ -18,9 +19,17 @@ type Result struct {
 	Trip      d.Trip
 	Conflicts []string
 	Reasons   []string
+	Err       error
 }
 
 func Solve(in Input, now time.Time) Result {
+	return SolveContext(context.Background(), in, now)
+}
+
+func SolveContext(ctx context.Context, in Input, now time.Time) Result {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	demands := append([]d.Demand(nil), in.Demands...)
 	sort.SliceStable(demands, func(i, j int) bool { return demands[i].Priority > demands[j].Priority })
 	trip := d.Trip{ID: "candidate-" + in.Vehicle.ID, VehicleID: in.Vehicle.ID, DriverID: in.Driver.ID, State: "planned"}
