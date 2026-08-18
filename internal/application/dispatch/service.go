@@ -32,6 +32,7 @@ type Store interface {
 	GetDemand(context.Context, string) (d.Demand, error)
 	ListDemands(context.Context, DemandFilter) ([]d.Demand, error)
 	PutAlert(context.Context, d.Alert) error
+	CommitAlertBatch(context.Context, []d.Alert, d.AuditEntry) error
 	ListAlerts(context.Context, AlertFilter) ([]d.Alert, error)
 	ResolveAlert(context.Context, string, string, time.Time) error
 	PutReview(context.Context, d.ReviewNote) error

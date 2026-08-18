@@ -106,12 +106,8 @@ func (s *Service) RecalculateAlerts(ctx context.Context, actor d.Actor, meta Req
 			alerts = append(alerts, d.Alert{ID: "alert-driver-" + trip.ID, Code: "driver_hours", TripID: trip.ID, Message: "司机工时超过上限", Severity: "high", Status: "open", CreatedAt: s.clock.Now()})
 		}
 	}
-	for _, alert := range alerts {
-		if err := s.store.PutAlert(ctx, alert); err != nil {
-			return nil, err
-		}
-	}
-	if err := s.audit(ctx, actor, meta, "alerts.recalculate", "plan", planID); err != nil {
+	auditEntry := d.AuditEntry{ID: meta.RequestID + ":alerts.recalculate", ActorID: actor.ID, Action: "alerts.recalculate", Resource: "plan", ResourceID: planID, RequestID: meta.RequestID, At: s.clock.Now()}
+	if err := s.store.CommitAlertBatch(ctx, alerts, auditEntry); err != nil {
 		return nil, err
 	}
 	return alerts, nil

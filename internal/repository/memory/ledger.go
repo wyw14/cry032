@@ -253,6 +253,16 @@ func (s *Store) PutAlert(_ context.Context, alert d.Alert) error {
 	})
 }
 
+func (s *Store) CommitAlertBatch(_ context.Context, alerts []d.Alert, entry d.AuditEntry) error {
+	return s.mutate(func(data *ledgerState) error {
+		for _, alert := range alerts {
+			data.alerts[alert.ID] = alert
+		}
+		data.audits = append(data.audits, entry)
+		return nil
+	})
+}
+
 func (s *Store) ListAlerts(_ context.Context, filter app.AlertFilter) ([]d.Alert, error) {
 	items := make([]d.Alert, 0)
 	err := s.inspect(func(data ledgerState) error {
