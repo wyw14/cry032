@@ -8,3 +8,7 @@ func TestAPIContractUsesVersionedPrefix(t *testing.T) {
 		t.Fatal("route is not versioned")
 	}
 }
+
+func TestConcurrentDemandIdempotencyDoesNotExposeMissingRecord009(t *testing.T) {
+	checkConcurrentDemandIdempotencyDoesNotExposeMissingRecord009(t)
+}
