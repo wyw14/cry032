@@ -68,6 +68,9 @@ func SolveContext(ctx context.Context, in Input, now time.Time) Result {
 	tripEnds := tripStarts
 	workMinutes := 0
 	for _, item := range demands {
+		if err := ctx.Err(); err != nil {
+			return Result{Trip: trip, Conflicts: conflicts, Reasons: reasons, Err: err}
+		}
 		if item.ID == "" || item.Weight <= 0 || item.WindowStart.IsZero() || !item.WindowStart.Before(item.WindowEnd) {
 			conflicts = append(conflicts, fmt.Sprintf("demand %s is invalid", item.ID))
 			continue

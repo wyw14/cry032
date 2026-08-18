@@ -10,6 +10,9 @@ import (
 )
 
 func (s *Service) GeneratePlan(ctx context.Context, actor d.Actor, meta RequestMeta, planID, depotID, vehicleID, driverID string, demandIDs []string) (d.Plan, []string, error) {
+	if err := ctx.Err(); err != nil {
+		return d.Plan{}, nil, err
+	}
 	if !can(actor, d.RoleDispatcher) {
 		return d.Plan{}, nil, d.ErrForbidden
 	}
@@ -25,6 +28,9 @@ func (s *Service) GeneratePlan(ctx context.Context, actor d.Actor, meta RequestM
 	} else if existingID != "" {
 		plan, getErr := s.store.GetPlan(ctx, existingID)
 		return plan, nil, getErr
+	}
+	if err := ctx.Err(); err != nil {
+		return d.Plan{}, nil, err
 	}
 	catalog, err := s.store.Catalog(ctx)
 	if err != nil {
@@ -45,8 +51,14 @@ func (s *Service) GeneratePlan(ctx context.Context, actor d.Actor, meta RequestM
 		}
 		demands = append(demands, item)
 	}
+	if err := ctx.Err(); err != nil {
+		return d.Plan{}, nil, err
+	}
 	result := solver.SolveContext(ctx, solver.Input{Vehicle: vehicle, Driver: driver, Demands: demands, Rules: catalog.RoadRules}, s.clock.Now())
 	plan := d.Plan{ID: planID, DepotID: depotID, Version: 1, State: "draft", Trips: []d.Trip{result.Trip}, LockedStores: map[string]bool{}, UpdatedAt: s.clock.Now()}
+	if err := ctx.Err(); err != nil {
+		return d.Plan{}, result.Conflicts, err
+	}
 	if err := s.store.CommitPlan(ctx, 0, plan, nil, nil); err != nil {
 		return d.Plan{}, result.Conflicts, err
 	}
