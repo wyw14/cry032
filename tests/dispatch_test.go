@@ -1,16 +1,54 @@
 package tests
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	app "github.com/wyw14/cry032/internal/application/dispatch"
 	d "github.com/wyw14/cry032/internal/domain/dispatch"
 	"github.com/wyw14/cry032/internal/repository/memory"
+	localfiles "github.com/wyw14/cry032/internal/service/files"
 	"github.com/wyw14/cry032/internal/service/solver"
 	"go.uber.org/zap"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 )
+
+type cancellingEvidenceReader011 struct {
+	reader *bytes.Reader
+	cancel context.CancelFunc
+	done   bool
+}
+
+func (r *cancellingEvidenceReader011) Read(buffer []byte) (int, error) {
+	if !r.done {
+		r.done = true
+		n, err := r.reader.Read(buffer[:min(len(buffer), 4)])
+		r.cancel()
+		return n, err
+	}
+	return r.reader.Read(buffer)
+}
+
+func TestLocalFileAdapterHonorsCancellationEvidence011(t *testing.T) {
+	root := t.TempDir()
+	store, err := localfiles.NewLocalStore(root, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	_, err = store.Save(ctx, "evidence-011.json", "evidence.json", "application/json",
+		&cancellingEvidenceReader011{reader: bytes.NewReader([]byte("cancelled-body")), cancel: cancel})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "evidence-011.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("cancelled upload was published: %v", err)
+	}
+}
 
 type clock struct{}
 
