@@ -196,6 +196,21 @@ func (s *Store) SaveCatalog(_ context.Context, catalog app.Catalog) error {
 	})
 }
 
+func (s *Store) UpdateCatalogAtomic(ctx context.Context, mutation app.CatalogMutation, audit d.AuditEntry) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return s.mutate(func(data *ledgerState) error {
+		catalog := cloneCatalog(data.catalog)
+		if err := mutation(&catalog); err != nil {
+			return err
+		}
+		data.catalog = cloneCatalog(catalog)
+		data.audits = append(data.audits, audit)
+		return nil
+	})
+}
+
 func (s *Store) PutDemand(_ context.Context, demand d.Demand) error {
 	return s.mutate(func(data *ledgerState) error {
 		if _, exists := data.demands[demand.ID]; exists {

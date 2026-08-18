@@ -208,6 +208,40 @@ func (r *Repository) SaveCatalog(ctx context.Context, catalog app.Catalog) error
 	return err
 }
 
+func (r *Repository) UpdateCatalogAtomic(ctx context.Context, mutation app.CatalogMutation, audit d.AuditEntry) error {
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var payload []byte
+	if err := tx.QueryRow(ctx, `select payload from catalog_state where id='default' for update`).Scan(&payload); err != nil {
+		return mapNotFound(err)
+	}
+	var catalog app.Catalog
+	if err := json.Unmarshal(payload, &catalog); err != nil {
+		return err
+	}
+	if err := mutation(&catalog); err != nil {
+		return err
+	}
+	payload, err = json.Marshal(catalog)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `update catalog_state set payload=$1,updated_at=now() where id='default'`, payload); err != nil {
+		return err
+	}
+	auditPayload, err := json.Marshal(audit)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `insert into audit_events(id,actor_id,action,resource,resource_id,request_id,payload,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)`, audit.ID, audit.ActorID, audit.Action, audit.Resource, audit.ResourceID, audit.RequestID, auditPayload, audit.At); err != nil {
+		return mapConflict(err)
+	}
+	return tx.Commit(ctx)
+}
+
 func (r *Repository) PutDemand(ctx context.Context, demand d.Demand) error {
 	payload, err := json.Marshal(demand)
 	if err != nil {
