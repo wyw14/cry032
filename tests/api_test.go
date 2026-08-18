@@ -8,3 +8,7 @@ func TestAPIContractUsesVersionedPrefix(t *testing.T) {
 		t.Fatal("route is not versioned")
 	}
 }
+
+func TestRejectedExecutionDoesNotPoisonRetry008(t *testing.T) {
+	checkRejectedExecutionDoesNotPoisonRetry008(t)
+}
