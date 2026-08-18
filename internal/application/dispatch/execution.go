@@ -9,6 +9,10 @@ import (
 	d "github.com/wyw14/cry032/internal/domain/dispatch"
 )
 
+type alertBatchCommitter interface {
+	CommitAlertBatch(context.Context, []d.Alert, d.AuditEntry) error
+}
+
 func (s *Service) RecordEventAs(ctx context.Context, actor d.Actor, meta RequestMeta, event d.ExecutionEvent) error {
 	if !can(actor, d.RoleDriver, d.RoleDispatcher) {
 		return d.ErrForbidden
@@ -106,12 +110,19 @@ func (s *Service) RecalculateAlerts(ctx context.Context, actor d.Actor, meta Req
 			alerts = append(alerts, d.Alert{ID: "alert-driver-" + trip.ID, Code: "driver_hours", TripID: trip.ID, Message: "司机工时超过上限", Severity: "high", Status: "open", CreatedAt: s.clock.Now()})
 		}
 	}
+	audit := d.AuditEntry{ID: meta.RequestID + ":alerts.recalculate", ActorID: actor.ID, Action: "alerts.recalculate", Resource: "plan", ResourceID: planID, RequestID: meta.RequestID, At: s.clock.Now()}
+	if committer, ok := s.store.(alertBatchCommitter); ok {
+		if err := committer.CommitAlertBatch(ctx, alerts, audit); err != nil {
+			return nil, err
+		}
+		return alerts, nil
+	}
 	for _, alert := range alerts {
 		if err := s.store.PutAlert(ctx, alert); err != nil {
 			return nil, err
 		}
 	}
-	if err := s.audit(ctx, actor, meta, "alerts.recalculate", "plan", planID); err != nil {
+	if err := s.store.Audit(ctx, audit); err != nil {
 		return nil, err
 	}
 	return alerts, nil

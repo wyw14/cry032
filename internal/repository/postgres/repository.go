@@ -256,6 +256,42 @@ func (r *Repository) PutAlert(ctx context.Context, alert d.Alert) error {
 	return err
 }
 
+func (r *Repository) CommitAlertBatch(ctx context.Context, alerts []d.Alert, audit d.AuditEntry) error {
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, alert := range alerts {
+		if alert.ID == "" {
+			return d.ErrIncompatible
+		}
+		payload, marshalErr := json.Marshal(alert)
+		if marshalErr != nil {
+			return marshalErr
+		}
+		command, execErr := tx.Exec(ctx, `insert into dispatch_alerts(id,code,trip_id,demand_id,severity,status,payload,created_at) values($1,$2,$3,$4,$5,$6,$7,$8) on conflict do nothing`, alert.ID, alert.Code, alert.TripID, alert.DemandID, alert.Severity, alert.Status, payload, alert.CreatedAt)
+		if execErr != nil {
+			return execErr
+		}
+		if command.RowsAffected() != 1 {
+			return d.ErrConflict
+		}
+	}
+	auditPayload, err := json.Marshal(audit)
+	if err != nil {
+		return err
+	}
+	command, err := tx.Exec(ctx, `insert into audit_events(id,actor_id,action,resource,resource_id,request_id,payload,created_at) values($1,$2,$3,$4,$5,$6,$7,$8) on conflict do nothing`, audit.ID, audit.ActorID, audit.Action, audit.Resource, audit.ResourceID, audit.RequestID, auditPayload, audit.At)
+	if err != nil {
+		return err
+	}
+	if command.RowsAffected() != 1 {
+		return d.ErrConflict
+	}
+	return tx.Commit(ctx)
+}
+
 func (r *Repository) ListAlerts(ctx context.Context, filter app.AlertFilter) ([]d.Alert, error) {
 	rows, err := r.pool.Query(ctx, `select payload from dispatch_alerts where ($1='' or severity=$1) and ($2='' or status=$2) order by created_at desc`, filter.Severity, filter.Status)
 	if err != nil {

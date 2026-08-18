@@ -253,6 +253,27 @@ func (s *Store) PutAlert(_ context.Context, alert d.Alert) error {
 	})
 }
 
+func (s *Store) CommitAlertBatch(ctx context.Context, alerts []d.Alert, audit d.AuditEntry) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return s.mutate(func(data *ledgerState) error {
+		for _, alert := range alerts {
+			if alert.ID == "" {
+				return d.ErrIncompatible
+			}
+			if _, exists := data.alerts[alert.ID]; exists {
+				return d.ErrConflict
+			}
+		}
+		for _, alert := range alerts {
+			data.alerts[alert.ID] = alert
+		}
+		data.audits = append(data.audits, audit)
+		return nil
+	})
+}
+
 func (s *Store) ListAlerts(_ context.Context, filter app.AlertFilter) ([]d.Alert, error) {
 	items := make([]d.Alert, 0)
 	err := s.inspect(func(data ledgerState) error {
