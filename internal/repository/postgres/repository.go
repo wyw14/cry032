@@ -160,6 +160,54 @@ func (r *Repository) AppendEvent(ctx context.Context, event d.ExecutionEvent) er
 	return err
 }
 
+func (r *Repository) CommitExecution(ctx context.Context, event d.ExecutionEvent, alert *d.Alert, audit d.AuditEntry, idempotencyKey, idempotencyValue string) error {
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if idempotencyKey != "" {
+		command, execErr := tx.Exec(ctx, `insert into idempotency_keys(key,value,created_at) values($1,$2,now()) on conflict do nothing`, idempotencyKey, idempotencyValue)
+		if execErr != nil {
+			return execErr
+		}
+		if command.RowsAffected() != 1 {
+			var previous string
+			if err := tx.QueryRow(ctx, `select value from idempotency_keys where key=$1`, idempotencyKey).Scan(&previous); err != nil {
+				return err
+			}
+			if previous == idempotencyValue {
+				return nil
+			}
+			return d.ErrDuplicate
+		}
+	}
+	eventPayload, err := json.Marshal(event)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `insert into execution_events(id,trip_id,demand_id,kind,occurred_at,payload) values($1,$2,$3,$4,$5,$6)`, event.ID, event.TripID, event.DemandID, event.Kind, event.At, eventPayload); err != nil {
+		return mapConflict(err)
+	}
+	if alert != nil {
+		alertPayload, marshalErr := json.Marshal(alert)
+		if marshalErr != nil {
+			return marshalErr
+		}
+		if _, err := tx.Exec(ctx, `insert into dispatch_alerts(id,code,trip_id,demand_id,severity,status,payload,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)`, alert.ID, alert.Code, alert.TripID, alert.DemandID, alert.Severity, alert.Status, alertPayload, alert.CreatedAt); err != nil {
+			return mapConflict(err)
+		}
+	}
+	auditPayload, err := json.Marshal(audit)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `insert into audit_events(id,actor_id,action,resource,resource_id,request_id,payload,created_at) values($1,$2,$3,$4,$5,$6,$7,$8)`, audit.ID, audit.ActorID, audit.Action, audit.Resource, audit.ResourceID, audit.RequestID, auditPayload, audit.At); err != nil {
+		return mapConflict(err)
+	}
+	return tx.Commit(ctx)
+}
+
 func (r *Repository) Events(ctx context.Context, tripID string) ([]d.ExecutionEvent, error) {
 	rows, err := r.pool.Query(ctx, `select payload from execution_events where trip_id=$1 order by occurred_at,id`, tripID)
 	if err != nil {

@@ -163,6 +163,36 @@ func (s *Store) AppendEvent(_ context.Context, event d.ExecutionEvent) error {
 	})
 }
 
+func (s *Store) CommitExecution(ctx context.Context, event d.ExecutionEvent, alert *d.Alert, audit d.AuditEntry, idempotencyKey, idempotencyValue string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return s.mutate(func(data *ledgerState) error {
+		if idempotencyKey != "" {
+			if previous := data.idempotency[idempotencyKey]; previous != "" {
+				if previous == idempotencyValue {
+					return nil
+				}
+				return d.ErrDuplicate
+			}
+		}
+		for _, recorded := range data.events[event.TripID] {
+			if recorded.ID == event.ID {
+				return d.ErrDuplicate
+			}
+		}
+		data.events[event.TripID] = append(data.events[event.TripID], event)
+		if alert != nil {
+			data.alerts[alert.ID] = *alert
+		}
+		data.audits = append(data.audits, audit)
+		if idempotencyKey != "" {
+			data.idempotency[idempotencyKey] = idempotencyValue
+		}
+		return nil
+	})
+}
+
 func (s *Store) Events(_ context.Context, tripID string) ([]d.ExecutionEvent, error) {
 	var result []d.ExecutionEvent
 	err := s.inspect(func(data ledgerState) error {

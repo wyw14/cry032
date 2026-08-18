@@ -9,6 +9,10 @@ import (
 	d "github.com/wyw14/cry032/internal/domain/dispatch"
 )
 
+type executionCommitter interface {
+	CommitExecution(context.Context, d.ExecutionEvent, *d.Alert, d.AuditEntry, string, string) error
+}
+
 func (s *Service) RecordEventAs(ctx context.Context, actor d.Actor, meta RequestMeta, event d.ExecutionEvent) error {
 	if !can(actor, d.RoleDriver, d.RoleDispatcher) {
 		return d.ErrForbidden
@@ -19,28 +23,51 @@ func (s *Service) RecordEventAs(ctx context.Context, actor d.Actor, meta Request
 	if event.ID == "" {
 		event.ID = meta.RequestID + ":" + event.TripID + ":" + event.DemandID + ":" + event.Kind
 	}
-	if meta.IdempotencyKey != "" {
-		key := strings.Join([]string{actor.ID, "execution-event", meta.IdempotencyKey}, ":")
-		if existing, err := s.store.Remember(ctx, key, event.ID); err != nil {
-			return err
-		} else if existing != "" {
-			return nil
-		}
-	}
 	event.RecordedBy = actor.ID
 	if event.At.IsZero() {
 		event.At = s.clock.Now()
 	}
-	if err := s.RecordEvent(ctx, event); err != nil {
+	events, err := s.store.Events(ctx, event.TripID)
+	if err != nil {
 		return err
 	}
+	current := "planned"
+	for _, recorded := range events {
+		if recorded.DemandID == event.DemandID {
+			current = recorded.Kind
+		}
+	}
+	if err := d.ValidateEvent(current, event.Kind); err != nil {
+		return err
+	}
+	var alert *d.Alert
 	if event.Kind == "exception" {
-		alert := d.Alert{ID: "alert-" + event.ID, Code: "execution_exception", TripID: event.TripID, DemandID: event.DemandID, Message: event.Reason, Severity: "high", Status: "open", CreatedAt: event.At}
-		if err := s.store.PutAlert(ctx, alert); err != nil {
+		value := d.Alert{ID: "alert-" + event.ID, Code: "execution_exception", TripID: event.TripID, DemandID: event.DemandID, Message: event.Reason, Severity: "high", Status: "open", CreatedAt: event.At}
+		alert = &value
+	}
+	audit := d.AuditEntry{ID: meta.RequestID + ":execution." + event.Kind, ActorID: actor.ID, Action: "execution." + event.Kind, Resource: "trip", ResourceID: event.TripID, RequestID: meta.RequestID, At: s.clock.Now()}
+	idempotencyKey := ""
+	if meta.IdempotencyKey != "" {
+		idempotencyKey = strings.Join([]string{actor.ID, "execution-event", meta.IdempotencyKey}, ":")
+	}
+	if committer, ok := s.store.(executionCommitter); ok {
+		return committer.CommitExecution(ctx, event, alert, audit, idempotencyKey, event.ID)
+	}
+	if err := s.store.AppendEvent(ctx, event); err != nil {
+		return err
+	}
+	if alert != nil {
+		if err := s.store.PutAlert(ctx, *alert); err != nil {
 			return err
 		}
 	}
-	return s.audit(ctx, actor, meta, "execution."+event.Kind, "trip", event.TripID)
+	if err := s.store.Audit(ctx, audit); err != nil {
+		return err
+	}
+	if idempotencyKey != "" {
+		return s.store.RememberValue(ctx, idempotencyKey, event.ID)
+	}
+	return nil
 }
 
 func (s *Service) ListExecutionEvents(ctx context.Context, actor d.Actor, tripID string) ([]d.ExecutionEvent, error) {
