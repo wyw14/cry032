@@ -19,6 +19,18 @@ type Metadata struct {
 	Size                           int64
 }
 
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (cr *ctxReader) Read(p []byte) (int, error) {
+	if err := cr.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return cr.r.Read(p)
+}
+
 type LocalStore struct {
 	root     string
 	maxBytes int64
@@ -60,7 +72,7 @@ func (s *LocalStore) Save(ctx context.Context, key, name, contentType string, re
 	temporaryName := temporary.Name()
 	defer os.Remove(temporaryName)
 	hash := sha256.New()
-	written, copyErr := io.Copy(io.MultiWriter(temporary, hash), io.LimitReader(reader, s.maxBytes+1))
+	written, copyErr := io.Copy(io.MultiWriter(temporary, hash), io.LimitReader(&ctxReader{ctx: ctx, r: reader}, s.maxBytes+1))
 	closeErr := temporary.Close()
 	if copyErr != nil {
 		return Metadata{}, copyErr
