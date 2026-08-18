@@ -8,3 +8,7 @@ func TestAPIContractUsesVersionedPrefix(t *testing.T) {
 		t.Fatal("route is not versioned")
 	}
 }
+
+func TestExpiredRequestIsReportedAsTimeout014(t *testing.T) {
+	checkExpiredRequestIsReportedAsTimeout014(t)
+}
